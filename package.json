@@ -81,7 +81,11 @@
         "@sap-cloud-sdk/resilience": "4.6.0",
         "@sap-cloud-sdk/util": "4.6.0",
         "inline-style-parser": "0.2.9",
-        "tar": "7.5.21"
+        "tar": "7.5.21",
+        "next": "16.2.11",
+        "fast-uri": "3.1.4",
+        "discord.js": "14.27.0",
+        "@discordjs/rest": "2.6.3"
     },
     "trustedDependencies": [
         "better-sqlite3",
