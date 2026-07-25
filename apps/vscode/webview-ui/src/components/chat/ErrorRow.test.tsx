@@ -84,11 +84,28 @@ describe("ErrorRow", () => {
 		expect(screen.getByText("Test error message")).toBeInTheDocument()
 	})
 
-	it("renders mistake limit reached error", () => {
+	it("renders legacy plain-text mistake limit messages as-is", () => {
 		const mistakeMessage = { ...mockMessage, text: "Mistake limit reached" }
 		render(<ErrorRow errorType="mistake_limit_reached" message={mistakeMessage} />)
 
 		expect(screen.getByText("Mistake limit reached")).toBeInTheDocument()
+	})
+
+	it("renders structured mistake limit payloads with guidance and error detail", () => {
+		const mistakeMessage = {
+			...mockMessage,
+			text: JSON.stringify({
+				attempts: 3,
+				maxAttempts: 3,
+				detail: "Tool call failed: [browse_repository] Unknown tool",
+			}),
+		}
+		render(<ErrorRow errorType="mistake_limit_reached" message={mistakeMessage} />)
+
+		expect(screen.getByText(/tried 3 times in a row without making progress/)).toBeInTheDocument()
+		expect(screen.getByText(/Reply with guidance to steer Cline/)).toBeInTheDocument()
+		expect(screen.getByText("Proceed Anyways")).toBeInTheDocument()
+		expect(screen.getByText("Tool call failed: [browse_repository] Unknown tool")).toBeInTheDocument()
 	})
 
 	it("renders diff error", () => {

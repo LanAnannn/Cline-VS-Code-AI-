@@ -1,4 +1,4 @@
-import type { ClineMessage } from "@shared/ExtensionMessage"
+import type { ClineAskMistakeLimit, ClineMessage } from "@shared/ExtensionMessage"
 import { memo } from "react"
 import { ClineAuthStatus } from "@/components/account/ClineAuthStatus"
 import ClinePassLimitError from "@/components/chat/ClinePassLimitError"
@@ -27,8 +27,49 @@ const ErrorRow = memo(({ message, errorType, apiRequestFailedMessage, apiReqStre
 
 	const renderErrorContent = () => {
 		switch (errorType) {
+			case "mistake_limit_reached": {
+				// Newer messages carry a structured JSON payload; older persisted
+				// messages carry plain text and fall back to the legacy rendering.
+				let info: ClineAskMistakeLimit | undefined
+				try {
+					const parsed = JSON.parse(message.text || "")
+					if (
+						parsed &&
+						typeof parsed === "object" &&
+						typeof parsed.attempts === "number" &&
+						typeof parsed.maxAttempts === "number"
+					) {
+						info = parsed as ClineAskMistakeLimit
+					}
+				} catch {
+					// Legacy plain-text message.
+				}
+
+				if (!info) {
+					return <p className="m-0 mt-0 whitespace-pre-wrap text-error wrap-anywhere">{message.text}</p>
+				}
+
+				return (
+					<div className="flex flex-col gap-2">
+						<p className="m-0 text-foreground">
+							Cline tried {info.attempts} {info.attempts === 1 ? "time" : "times"} in a row without making progress
+							and needs your help to get back on track.
+						</p>
+						<p className="m-0 text-description">
+							Reply with guidance to steer Cline (e.g. "try breaking the task into smaller steps"), or press{" "}
+							<span className="font-bold">Proceed Anyways</span> to let it retry on its own. If this keeps
+							happening, consider switching to a more capable model.
+						</p>
+						{info.detail && (
+							<code className="block max-h-24 overflow-y-auto whitespace-pre-wrap rounded bg-quote p-2 text-xs text-description wrap-anywhere">
+								{info.detail}
+							</code>
+						)}
+					</div>
+				)
+			}
+
 			case "error":
-			case "mistake_limit_reached":
 				// Handle API request errors with special error parsing
 				if (rawApiError) {
 					// FIXME: ClineError parsing should not be applied to non-Cline providers, but it seems we're using clineErrorMessage below in the default error display

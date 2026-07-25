@@ -102,6 +102,41 @@ export const Default: Story = {
 	},
 }
 
+// Mistake limit reached (structured payload)
+export const MistakeLimitReached: Story = {
+	args: {
+		message: createMockMessage({
+			type: "ask",
+			ask: "mistake_limit_reached",
+			text: JSON.stringify({
+				attempts: 3,
+				maxAttempts: 3,
+				detail: "Tool call failed: [replace_in_file] The SEARCH block does not match anything in the file.",
+			}),
+		}),
+		errorType: "mistake_limit_reached",
+	},
+	parameters: {
+		docs: {
+			description: {
+				story: "Shown when the model makes several unsuccessful attempts in a row. Explains what happened and how the user can steer Cline, with the latest error in a muted detail block.",
+			},
+		},
+	},
+}
+
+// Mistake limit reached (legacy plain-text payload)
+export const MistakeLimitReachedLegacyText: Story = {
+	args: {
+		message: createMockMessage({
+			type: "ask",
+			ask: "mistake_limit_reached",
+			text: "This may indicate a failure in his thought process, which can be mitigated with some user guidance.",
+		}),
+		errorType: "mistake_limit_reached",
+	},
+}
+
 // API request errors
 export const ApiRequestFailed: Story = {
 	args: {

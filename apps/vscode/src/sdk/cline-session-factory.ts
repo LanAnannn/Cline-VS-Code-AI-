@@ -803,6 +803,9 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 	const compactionStrategy = readCompactionStrategyGlobally()
 	const enableCheckpoints = stateManager.getGlobalSettingsKey("enableCheckpointsSetting") ?? true
 	const useAutoCondense = input.taskSettings?.useAutoCondense ?? globalUseAutoCondense
+	// The user-facing "max consecutive mistakes" setting (default 3). Without
+	// this the SDK falls back to its own default (6) and the setting is dead.
+	const maxConsecutiveMistakes = stateManager.getGlobalSettingsKey("maxConsecutiveMistakes")
 
 	// Core resolves providers against the SDK registry, which uses the SDK's
 	// own provider id spelling (e.g. "openai-compatible" rather than the
@@ -874,6 +877,9 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 				}
 			: {}),
 		disableMcpSettingsTools: true,
+		...(typeof maxConsecutiveMistakes === "number" && Number.isFinite(maxConsecutiveMistakes) && maxConsecutiveMistakes >= 0
+			? { execution: { maxConsecutiveMistakes: Math.floor(maxConsecutiveMistakes) } }
+			: {}),
 		mode: mode === "plan" ? "plan" : "act",
 		...reasoningConfig,
 		...(maxTokensPerTurn !== undefined ? { maxTokensPerTurn } : {}),

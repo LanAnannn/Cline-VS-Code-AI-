@@ -382,6 +382,11 @@ describe("SdkInteractionCoordinator", () => {
 			ask: "mistake_limit_reached",
 			partial: false,
 		})
+		expect(JSON.parse(task.messageStateHandler.getClineMessages()[0].text ?? "")).toEqual({
+			attempts: 3,
+			maxAttempts: 3,
+			detail: "Tool call failed: bad arguments",
+		})
 		expect(setTurnPhase).toHaveBeenCalledWith("error", task.messageStateHandler.getClineMessages()[0].ts)
 
 		expect(coordinator.resolvePendingMistakeLimit("try smaller steps", "yesButtonClicked")).toBe(true)

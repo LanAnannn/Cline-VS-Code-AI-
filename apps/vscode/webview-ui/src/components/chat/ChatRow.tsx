@@ -1075,7 +1075,15 @@ export const ChatRowContent = memo(
 			case "ask":
 				switch (message.ask) {
 					case "mistake_limit_reached":
-						return <ErrorRow errorType="mistake_limit_reached" message={message} />
+						return (
+							<div>
+								<div className={HEADER_CLASSNAMES}>
+									{icon}
+									{title}
+								</div>
+								<ErrorRow errorType="mistake_limit_reached" message={message} />
+							</div>
+						)
 					case "completion_result":
 						if (message.text) {
 							const hasChanges = message.text.endsWith(COMPLETION_RESULT_CHANGES_FLAG) ?? false

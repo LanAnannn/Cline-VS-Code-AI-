@@ -360,6 +360,17 @@ export interface ClineAskQuestion {
 	selected?: string
 }
 
+/**
+ * Structured payload for `ask: "mistake_limit_reached"` messages. Older
+ * persisted messages carry plain text instead; renderers must fall back.
+ */
+export interface ClineAskMistakeLimit {
+	attempts: number
+	maxAttempts: number
+	/** Human-readable summary of the latest failure. */
+	detail?: string
+}
+
 export interface ClineApiReqInfo {
 	request?: string
 	tokensIn?: number

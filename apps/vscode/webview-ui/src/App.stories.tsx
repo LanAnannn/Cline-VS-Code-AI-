@@ -718,7 +718,11 @@ export const ApiRequestFailed = quickStory(
 export const MistakeLimitReached = quickStory(
 	"Mistake Limit",
 	"mistake_limit_reached",
-	"I've made several attempts to fix this issue but haven't been successful.",
+	JSON.stringify({
+		attempts: 3,
+		maxAttempts: 3,
+		detail: "Tool call failed: [replace_in_file] The SEARCH block does not match anything in the file.",
+	}),
 	"Shows mistake limit reached state with Proceed Anyways/Start New Task options.",
 )
 export const CompletionResult = quickStory(

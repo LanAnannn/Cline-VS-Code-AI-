@@ -1,11 +1,18 @@
 import type { ConsecutiveMistakeLimitContext, ConsecutiveMistakeLimitDecision } from "@cline/shared"
-import type { ClineAskQuestion, ClineMessage, TurnPhase } from "@shared/ExtensionMessage"
+import type { ClineAskMistakeLimit, ClineAskQuestion, ClineMessage, TurnPhase } from "@shared/ExtensionMessage"
 import type { ClineAskResponse } from "@shared/WebviewMessage"
 import { Logger } from "@/shared/services/Logger"
 import { MessageIdMinter } from "./message-id-minter"
 import { buildToolApprovalAskMessage } from "./message-translator"
 import type { SdkMessageCoordinator } from "./sdk-message-coordinator"
 import { buildToolApprovalDenialReason } from "./tool-approval-denial"
+
+/** Human-readable labels for the SDK's mistake reasons shown in the chat UI. */
+const MISTAKE_REASON_LABELS: Record<string, string> = {
+	api_error: "API request failed",
+	invalid_tool_call: "Invalid tool call",
+	tool_execution_failed: "Tool call failed",
+}
 
 export interface ToolApprovalRequest {
 	agentId: string
@@ -62,12 +69,17 @@ export class SdkInteractionCoordinator {
 		context: ConsecutiveMistakeLimitContext,
 	): Promise<ConsecutiveMistakeLimitDecision> {
 		const detail = context.details?.trim()
-		const latest = detail ? `${context.reason}: ${detail}` : `${context.reason} at iteration ${context.iteration}`
+		const reasonLabel = MISTAKE_REASON_LABELS[context.reason] ?? context.reason
+		const askData: ClineAskMistakeLimit = {
+			attempts: context.consecutiveMistakes,
+			maxAttempts: context.maxConsecutiveMistakes,
+			detail: detail ? `${reasonLabel}: ${detail}` : reasonLabel,
+		}
 		const askMessage: ClineMessage = {
 			ts: this.nextMessageTs(),
 			type: "ask",
 			ask: "mistake_limit_reached",
-			text: `Cline ran into repeated tool errors (${context.consecutiveMistakes}/${context.maxConsecutiveMistakes}).\n\nLatest: ${latest}`,
+			text: JSON.stringify(askData),
 			partial: false,
 		}
 
