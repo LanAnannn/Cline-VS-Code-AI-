@@ -868,9 +868,10 @@ export interface AgentConfig {
 	 * (after the first). If it returns a non-empty string, that string is
 	 * injected as a user message into the conversation before the next API
 	 * call. This allows the host to feed user input into a running loop
-	 * without waiting for the current run to finish.
+	 * without waiting for the current run to finish. The runtime awaits the
+	 * result, so async callbacks may also gate the next model request.
 	 */
-	consumePendingUserMessage?: () => string | undefined;
+	consumePendingUserMessage?: () => string | undefined | Promise<string | undefined>;
 
 	// -------------------------------------------------------------------------
 	// Cancellation

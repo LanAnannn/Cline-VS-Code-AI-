@@ -2244,6 +2244,112 @@ describe("SessionRuntime.run — tracker wiring (P1 #3)", () => {
 		expect(events[0].properties.agentId).toMatch(/^agent_/);
 	});
 
+	it("gates the next model call on a pending mistake-limit decision and injects guidance", async () => {
+		let capturedConfig: AgentRuntimeConfig | undefined;
+		let decide:
+			| ((decision: { action: "continue"; guidance?: string }) => void)
+			| undefined;
+		let gateResolved = false;
+		let consumedGuidance: string | undefined;
+		const abortCalls: string[] = [];
+
+		// A fake runtime that behaves like the real loop's next iteration:
+		// after the failed turn it awaits consumePendingUserMessage (the gate)
+		// before it would fire the next model request.
+		let listener: ((e: AgentRuntimeEvent) => void) | undefined;
+		const runtime = {
+			async run() {
+				for (const e of failedToolTurnEvents()) listener?.(e);
+				const value =
+					await capturedConfig?.consumePendingUserMessage?.();
+				gateResolved = true;
+				consumedGuidance = typeof value === "string" ? value : undefined;
+				return {
+					agentId: "agent_fake",
+					runId: "run_fake",
+					status: "completed",
+					iterations: 2,
+					outputText: "",
+					messages: [],
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalCost: 0,
+					},
+				} satisfies AgentRunResult;
+			},
+			abort(reason?: string) {
+				abortCalls.push(reason ?? "");
+			},
+			subscribe(l: (e: AgentRuntimeEvent) => void) {
+				listener = l;
+				return () => {
+					listener = undefined;
+				};
+			},
+			snapshot: makeSnapshot,
+		} as unknown as AgentRuntime;
+
+		const session = new SessionRuntime(
+			makeAgentConfig({
+				execution: { maxConsecutiveMistakes: 1 },
+				onConsecutiveMistakeLimitReached: () =>
+					new Promise((resolve) => {
+						decide = resolve;
+					}),
+			}),
+			{
+				createAgentRuntimeImpl: (config) => {
+					capturedConfig = config as AgentRuntimeConfig;
+					return runtime;
+				},
+			},
+		);
+
+		// The failed turn trips the limit; the decision promise stays pending
+		// (simulating the user looking at the "Cline is having trouble" ask).
+		const runPromise = session.run("one");
+		await vi.waitFor(() => expect(decide).toBeDefined());
+
+		// The loop must stay blocked at the gate while the user decides —
+		// otherwise it keeps firing model requests (runaway-loop bug).
+		await new Promise((resolve) => setTimeout(resolve, 25));
+		expect(gateResolved).toBe(false);
+
+		// "Proceed" with guidance: the gate opens and returns the guidance so
+		// the runtime injects it as a persisted user message.
+		decide?.({ action: "continue", guidance: "try smaller steps" });
+		await runPromise;
+		expect(gateResolved).toBe(true);
+		expect(consumedGuidance).toBe("try smaller steps");
+		expect(abortCalls).toHaveLength(0);
+	});
+
+	it("appends the mistake-limit stop notice to the conversation after the run ends", async () => {
+		// No onConsecutiveMistakeLimitReached callback: the tracker resolves
+		// the default stop decision and aborts the run.
+		const { deps, abortCalls } = makeScriptedRuntime({
+			events: failedToolTurnEvents(),
+		});
+		const session = new SessionRuntime(
+			makeAgentConfig({ execution: { maxConsecutiveMistakes: 1 } }),
+			deps,
+		);
+		await session.run("one");
+		expect(abortCalls.length).toBeGreaterThanOrEqual(1);
+
+		// The stop notice must survive the end-of-run transcript replace so
+		// the next run's model context explains why the session stopped.
+		const last = session.getMessages().at(-1);
+		expect(last?.role).toBe("user");
+		expect(last?.content[0]).toMatchObject({
+			type: "text",
+			text: expect.stringContaining("Stopped after 1/1 consecutive mistakes"),
+		});
+	});
+
 	it("aborts on hard-threshold loop detection of identical tool calls", async () => {
 		const identical = (i: number): AgentRuntimeEvent => ({
 			type: "tool-started",

@@ -363,6 +363,21 @@ export class SessionRuntime {
 	private activeTrackerWork: Promise<void> = Promise.resolve();
 	/** True when tracker logic has issued an abort for the active run. */
 	private trackerAbortInFlight = false;
+	/**
+	 * Recovery guidance produced by the mistake/loop trackers, waiting to be
+	 * injected into the conversation as a user message. Consumed by the gated
+	 * `consumePendingUserMessage` wrapper right before the next model call —
+	 * direct `ConversationStore` appends are invisible to the in-flight
+	 * runtime and get clobbered by runtime snapshot syncs. Leftovers are
+	 * flushed into the conversation store when the run ends.
+	 */
+	private pendingRecoveryNotices: string[] = [];
+	/**
+	 * Tracker stop notices (mistake-limit stop messages). Appended to the
+	 * conversation store AFTER the end-of-run transcript replace so they
+	 * survive into the next run's seed instead of being overwritten.
+	 */
+	private pendingPostRunNotices: string[] = [];
 
 	constructor(config: AgentConfig, deps: SessionRuntimeOrchestratorDeps = {}) {
 		this.config = config;
@@ -429,10 +444,12 @@ export class SessionRuntime {
 			getConversationId: () => this.conversation.getConversationId(),
 			getActiveRunId: () => this.activeRunId ?? "",
 			appendRecoveryNotice: (message, _reason) => {
-				this.conversation.appendMessage({
-					role: "user",
-					content: [{ type: "text", text: message }],
-				});
+				// Queue instead of appending to the store: mid-run store
+				// appends never reach the in-flight runtime and are wiped by
+				// the next snapshot sync. The gated consumePendingUserMessage
+				// wrapper injects this as a persisted user message before the
+				// next model call.
+				this.pendingRecoveryNotices.push(message);
 			},
 		});
 		const loopDetectionInput = config.execution?.loopDetection;
@@ -770,6 +787,8 @@ export class SessionRuntime {
 		this.currentTurnFailureDetails = [];
 		this.activeTrackerWork = Promise.resolve();
 		this.trackerAbortInFlight = false;
+		this.pendingRecoveryNotices = [];
+		this.pendingPostRunNotices = [];
 
 		const startedAt = new Date();
 		const effectiveUserMessage = input.userMessage;
@@ -835,7 +854,11 @@ export class SessionRuntime {
 			this.conversation.getMessages(),
 		);
 		const runtimeConfig = createAgentRuntimeConfig({
-			agentConfig: this.config,
+			agentConfig: {
+				...this.config,
+				consumePendingUserMessage:
+					this.createGatedConsumePendingUserMessage(),
+			},
 			sessionId: this.config.sessionId,
 			agentId: this.agentId,
 			conversationId,
@@ -909,6 +932,20 @@ export class SessionRuntime {
 				runResult.messages,
 			);
 			this.conversation.replaceMessages(replacement);
+		}
+
+		// Flush tracker notices the run never consumed (the stop notice of an
+		// aborted run, or guidance that arrived as the run ended). They must
+		// land AFTER the transcript replace above or it would overwrite them,
+		// leaving the model blind to the recovery context on the next run.
+		for (const notice of [
+			...this.pendingRecoveryNotices.splice(0),
+			...this.pendingPostRunNotices.splice(0),
+		]) {
+			this.conversation.appendMessage({
+				role: "user",
+				content: [{ type: "text", text: notice }],
+			});
 		}
 
 		const endedAt = new Date();
@@ -1255,10 +1292,9 @@ export class SessionRuntime {
 		}
 		if (verdict.kind === "soft") {
 			if (verdict.message) {
-				this.conversation.appendMessage({
-					role: "user",
-					content: [{ type: "text", text: verdict.message }],
-				});
+				// Queue for injection before the next model call; a direct
+				// store append never reaches the in-flight runtime.
+				this.pendingRecoveryNotices.push(verdict.message);
 			}
 			return;
 		}
@@ -1300,13 +1336,51 @@ export class SessionRuntime {
 			const outcome = await this.mistakeTracker.record(input);
 			if (outcome.action === "stop") {
 				this.trackerAbortInFlight = true;
-				this.conversation.appendMessage({
-					role: "user",
-					content: [{ type: "text", text: outcome.message }],
-				});
+				// Defer the stop notice to the end-of-run flush: appending to
+				// the store here would be overwritten by the final
+				// `replaceMessages(runResult.messages)`.
+				this.pendingPostRunNotices.push(outcome.message);
 				this.activeRuntime?.abort(outcome.reason ?? outcome.message);
 			}
 		});
+	}
+
+	/**
+	 * Wrap the host's `consumePendingUserMessage` with the mistake/loop
+	 * tracker gate. `AgentRuntime` awaits this callback at the top of every
+	 * loop iteration (after the first), immediately before building the next
+	 * model request, which makes it the correct place to:
+	 *
+	 *  1. Block the loop while tracker work is unresolved. When the
+	 *     consecutive-mistake limit is hit and the host shows an interactive
+	 *     prompt (`onConsecutiveMistakeLimitReached`), the pending decision
+	 *     lives on `activeTrackerWork` — without this gate the loop keeps
+	 *     firing model requests (and burning tokens) while the user decides.
+	 *  2. Inject tracker recovery guidance as a persisted user message so the
+	 *     model sees "change your approach" feedback in the very next
+	 *     request.
+	 *
+	 * Tracker guidance takes priority; a queued host steer message is picked
+	 * up on the following iteration.
+	 */
+	private createGatedConsumePendingUserMessage(): () => Promise<
+		string | undefined
+	> {
+		return async () => {
+			try {
+				await this.activeTrackerWork;
+			} catch (error) {
+				this.logger?.error?.(
+					"SessionRuntime tracker work failed before model call",
+					{ agentId: this.agentId, error },
+				);
+			}
+			const notices = this.pendingRecoveryNotices.splice(0);
+			if (notices.length > 0) {
+				return notices.join("\n\n");
+			}
+			return this.config.consumePendingUserMessage?.();
+		};
 	}
 
 	private buildLegacyResult(input: {
