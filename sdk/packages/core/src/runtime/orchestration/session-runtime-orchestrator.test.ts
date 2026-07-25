@@ -2260,8 +2260,7 @@ describe("SessionRuntime.run — tracker wiring (P1 #3)", () => {
 		const runtime = {
 			async run() {
 				for (const e of failedToolTurnEvents()) listener?.(e);
-				const value =
-					await capturedConfig?.consumePendingUserMessage?.();
+				const value = await capturedConfig?.consumePendingUserMessage?.();
 				gateResolved = true;
 				consumedGuidance = typeof value === "string" ? value : undefined;
 				return {

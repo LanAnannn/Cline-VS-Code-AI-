@@ -871,7 +871,10 @@ export interface AgentConfig {
 	 * without waiting for the current run to finish. The runtime awaits the
 	 * result, so async callbacks may also gate the next model request.
 	 */
-	consumePendingUserMessage?: () => string | undefined | Promise<string | undefined>;
+	consumePendingUserMessage?: () =>
+		| string
+		| undefined
+		| Promise<string | undefined>;
 
 	// -------------------------------------------------------------------------
 	// Cancellation

@@ -856,8 +856,7 @@ export class SessionRuntime {
 		const runtimeConfig = createAgentRuntimeConfig({
 			agentConfig: {
 				...this.config,
-				consumePendingUserMessage:
-					this.createGatedConsumePendingUserMessage(),
+				consumePendingUserMessage: this.createGatedConsumePendingUserMessage(),
 			},
 			sessionId: this.config.sessionId,
 			agentId: this.agentId,
