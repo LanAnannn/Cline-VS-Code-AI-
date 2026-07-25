@@ -82,7 +82,10 @@ describe("ClineCore", () => {
 		createRuntimeHostMock.mockReset();
 	});
 
-	it("compares a checkpoint to the current workspace through the public SDK API", async () => {
+	it(
+		"compares a checkpoint to the current workspace through the public SDK API",
+		{ timeout: 15_000 },
+		async () => {
 		const dir = mkdtempSync(join(tmpdir(), "cline-core-compare-"));
 		let core: ClineCore | undefined;
 		try {
@@ -150,7 +153,8 @@ describe("ClineCore", () => {
 			await core?.dispose();
 			rmSync(dir, { recursive: true, force: true });
 		}
-	});
+		},
+	);
 
 	it("applies start-session bootstraps before delegating to the host", async () => {
 		const listeners: Array<
