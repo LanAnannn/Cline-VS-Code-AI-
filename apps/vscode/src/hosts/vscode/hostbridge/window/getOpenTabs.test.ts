@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, it } from "mocha"
 import { strict as assert } from "assert"
 import * as fs from "fs/promises"
+import { afterEach, beforeEach, describe, it } from "mocha"
 import * as os from "os"
 import pWaitFor from "p-wait-for"
 import * as path from "path"
@@ -175,6 +175,54 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 		)
 		try {
 			// Clean up temp directory
+			await fs.rm(tempDir, { recursive: true })
+		} catch (error) {
+			console.error(error)
+		}
+	})
+
+	it("should keep duplicate paths when the same file is split into multiple tabs", async () => {
+		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "vscode-test-split-"))
+		const testFilePath = path.join(tempDir, "split-file.js")
+		await fs.writeFile(testFilePath, "console.log('split file');")
+
+		const document = await vscode.workspace.openTextDocument(testFilePath)
+		await vscode.window.showTextDocument(document, {
+			viewColumn: vscode.ViewColumn.One,
+			preview: false,
+		})
+		await vscode.window.showTextDocument(document, {
+			viewColumn: vscode.ViewColumn.Two,
+			preview: false,
+		})
+
+		await pWaitFor(
+			async () => {
+				const request = GetOpenTabsRequest.create({})
+				const response = await getOpenTabs(request)
+				const matchingTabs = response.paths.filter((tabPath) => tabPath === testFilePath)
+				console.log(
+					`[DEBUG] Waiting for split tabs, currently found ${matchingTabs.length}: ${JSON.stringify(response.paths)}`,
+				)
+				return matchingTabs.length === 2
+			},
+			{
+				timeout: 8000,
+				interval: 50,
+			},
+		)
+
+		const request = GetOpenTabsRequest.create({})
+		const response = await getOpenTabs(request)
+		const matchingTabs = response.paths.filter((tabPath) => tabPath === testFilePath)
+
+		assert.strictEqual(
+			matchingTabs.length,
+			2,
+			`Expected 2 split tabs for the same file, got ${matchingTabs.length}. Found: ${JSON.stringify(response.paths)}`,
+		)
+
+		try {
 			await fs.rm(tempDir, { recursive: true })
 		} catch (error) {
 			console.error(error)

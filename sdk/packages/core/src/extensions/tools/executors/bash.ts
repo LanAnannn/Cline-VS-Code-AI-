@@ -4,13 +4,15 @@
  * Built-in implementation for running shell commands using Node.js spawn.
  */
 
-import { spawn } from "node:child_process";
+import * as childProcess from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import {
 	type AgentToolContext,
 	getDefaultShell,
 	getShellArgs,
+	getShellOutputEncoding,
 } from "@cline/shared";
+import * as iconv from "iconv-lite";
 import { TimeoutError } from "../helpers";
 import type { ShellExecutor } from "../types";
 import {
@@ -83,12 +85,15 @@ interface SpawnConfig {
  * Collects stream output with bounded memory: the first half of the budget
  * is kept verbatim, the rest rolls so the latest output always survives.
  */
-function createRollingCollector(maxChars: number) {
+export function createRollingCollector(maxChars: number, encoding = "utf8") {
 	const headLimit = Math.ceil(maxChars / 2);
 	const tailLimit = Math.max(1, maxChars - headLimit);
 	// StringDecoder keeps multibyte UTF-8 sequences split across stream
 	// chunks intact instead of corrupting them at chunk boundaries.
-	const decoder = new StringDecoder("utf8");
+	const decoder =
+		encoding === "utf8"
+			? new StringDecoder("utf8")
+			: iconv.getDecoder(encoding);
 	let head = "";
 	let tail = "";
 	let totalChars = 0;
@@ -113,7 +118,7 @@ function createRollingCollector(maxChars: number) {
 			// Flush bytes the decoder buffered for an incomplete multibyte
 			// sequence at end-of-stream; otherwise the final characters of
 			// non-ASCII output are silently dropped.
-			appendText(decoder.end());
+			appendText(decoder.end() ?? "");
 			return {
 				text: head + tail,
 				totalChars,
@@ -129,11 +134,12 @@ function spawnAndCollect(
 	timeoutMs: number,
 	maxOutputChars: number,
 	combineOutput: boolean,
+	encoding: string,
 ): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const isWindows = process.platform === "win32";
 
-		const child = spawn(config.executable, config.args, {
+		const child = childProcess.spawn(config.executable, config.args, {
 			cwd: config.cwd,
 			env: { ...process.env, ...config.env },
 			stdio: ["pipe", "pipe", "pipe"],
@@ -145,8 +151,8 @@ function spawnAndCollect(
 		});
 		const childPid = child.pid;
 
-		const stdout = createRollingCollector(maxOutputChars);
-		const stderr = createRollingCollector(maxOutputChars);
+		const stdout = createRollingCollector(maxOutputChars, encoding);
+		const stderr = createRollingCollector(maxOutputChars, encoding);
 		let killed = false;
 		let settled = false;
 
@@ -159,7 +165,7 @@ function spawnAndCollect(
 		const killProcessTree = () => {
 			if (!childPid) return;
 			if (isWindows) {
-				const killer = spawn(
+				const killer = childProcess.spawn(
 					"taskkill",
 					["/pid", String(childPid), "/T", "/F"],
 					{ stdio: "ignore", shell: true, windowsHide: true },
@@ -261,6 +267,25 @@ function spawnAndCollect(
 	});
 }
 
+export function parseWindowsCodePage(output: string): number {
+	const match = output.match(/(\d+)\s*$/m);
+	return match ? Number(match[1]) : 65001;
+}
+
+function resolveWindowsCodePage(): number {
+	try {
+		const output = childProcess.execFileSync("chcp", [], {
+			encoding: "utf8",
+			maxBuffer: 4096,
+			timeout: 1000,
+			windowsHide: true,
+		});
+		return parseWindowsCodePage(output);
+	} catch {
+		return 65001;
+	}
+}
+
 /**
  * Create a shell executor using Node.js spawn
  *
@@ -287,12 +312,19 @@ export function createShellExecutor(
 		options.maxOutputChars ??
 		options.maxOutputBytes ??
 		MAX_COMMAND_OUTPUT_CHARS;
+	const getOutputEncoding = (executable: string) =>
+		getShellOutputEncoding(
+			executable,
+			process.platform,
+			resolveWindowsCodePage,
+		);
 
 	return (command, cwd, context) => {
 		const isStructured = typeof command !== "string";
+		const executable = isStructured ? command.command : shell;
 		return spawnAndCollect(
 			{
-				executable: isStructured ? command.command : shell,
+				executable,
 				args: isStructured
 					? (command.args ?? [])
 					: getShellArgs(shell, command),
@@ -303,6 +335,7 @@ export function createShellExecutor(
 			timeoutMs,
 			maxOutputChars,
 			combineOutput,
+			getOutputEncoding(executable),
 		);
 	};
 }
