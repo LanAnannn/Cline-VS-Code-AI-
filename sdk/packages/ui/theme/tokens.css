@@ -1,8 +1,9 @@
 /*
- * Default Cline web theme.
+ * Canonical Cline web theme tokens.
  *
  * Keep this file framework-neutral: variable blocks only, with no Tailwind
- * directives, resets, font imports, or app-specific selectors.
+ * directives, resets, font imports, or app-specific selectors. Generate the
+ * scoped entry point with `bun run generate:theme` after making changes.
  */
 
 :root {
@@ -73,6 +74,7 @@
 	--accent-foreground: oklch(0.25 0.014 285);
 	--destructive: oklch(0.58 0.23 27);
 	--destructive-foreground: oklch(0.985 0 0);
+	--success: oklch(0.62 0.14 155);
 	--border: oklch(0.91 0.008 285);
 	--input: oklch(0.91 0.008 285);
 	--ring: oklch(0.61 0.18 293);
@@ -82,6 +84,10 @@
 	--chart-4: oklch(0.78 0.17 80);
 	--chart-5: oklch(0.69 0.18 35);
 	--radius: 0.5rem;
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
 	--sidebar: oklch(0.975 0.005 285);
 	--sidebar-foreground: var(--foreground);
 	--sidebar-primary: var(--primary);
@@ -118,6 +124,7 @@
 	--accent-foreground: oklch(0.97 0.006 285);
 	--destructive: oklch(0.69 0.19 25);
 	--destructive-foreground: oklch(0.985 0 0);
+	--success: oklch(0.72 0.14 155);
 	--border: oklch(1 0 0 / 12%);
 	--input: oklch(1 0 0 / 16%);
 	--ring: oklch(0.7 0.15 293);
