@@ -333,9 +333,32 @@ async function loadFieldNumbersFromProto() {
 }
 
 /**
+ * Extract reserved field numbers from preserved `reserved` statements so the
+ * allocator never assigns a reserved number to a new field.
+ * Handles single numbers, comma lists, and `N to M` ranges.
+ */
+function parseReservedFieldNumbers(reservedStatements) {
+	const reservedNumbers = new Set()
+
+	for (const statement of reservedStatements) {
+		// Drop trailing comments and quoted name reservations before scanning for numbers
+		const body = statement.split("//")[0].replace(/"[^"]*"|'[^']*'/g, "")
+		for (const match of body.matchAll(/(\d+)(?:\s+to\s+(\d+))?/g)) {
+			const start = Number.parseInt(match[1], 10)
+			const end = match[2] ? Number.parseInt(match[2], 10) : start
+			for (let num = start; num <= end; num++) {
+				reservedNumbers.add(num)
+			}
+		}
+	}
+
+	return reservedNumbers
+}
+
+/**
  * Assign field numbers, preserving existing assignments and adding new ones
  */
-function assignFieldNumbers(fields, existingNumbers, startNumber = 1) {
+function assignFieldNumbers(fields, existingNumbers, startNumber = 1, reservedNumbers = new Set()) {
 	const result = {}
 	let nextNumber = startNumber
 
@@ -368,9 +391,12 @@ function assignFieldNumbers(fields, existingNumbers, startNumber = 1) {
 		}
 	}
 
-	// Assign new numbers for new fields
+	// Assign new numbers for new fields, skipping numbers reserved by removed fields
 	for (const field of fields) {
 		if (result[field.name] === undefined) {
+			while (reservedNumbers.has(nextNumber)) {
+				nextNumber++
+			}
 			result[field.name] = nextNumber++
 		}
 	}
@@ -457,12 +483,23 @@ async function main() {
 		secretsKeys.map((k) => ({ name: k })),
 		existingFieldNumbers.Secrets,
 		1,
+		parseReservedFieldNumbers(existingFieldNumbers.SecretsReserved),
 	)
-	const settingsFieldNumbers = assignFieldNumbers(settingsFields, existingFieldNumbers.Settings, 1)
+	const settingsFieldNumbers = assignFieldNumbers(
+		settingsFields,
+		existingFieldNumbers.Settings,
+		1,
+		parseReservedFieldNumbers(existingFieldNumbers.SettingsReserved),
+	)
 
 	// Generate messages
 	const secretsMessage = generateSecretsMessage(secretsKeys, secretsFieldNumbers, existingFieldNumbers.SecretsReserved)
-	const settingsMessage = generateProtoMessage("Settings", settingsFields, settingsFieldNumbers, existingFieldNumbers.SettingsReserved)
+	const settingsMessage = generateProtoMessage(
+		"Settings",
+		settingsFields,
+		settingsFieldNumbers,
+		existingFieldNumbers.SettingsReserved,
+	)
 
 	// Read existing proto file
 	let protoContent = await fs.readFile(STATE_PROTO_PATH, "utf-8")
