@@ -37,6 +37,7 @@ import { GENERATED_PROVIDER_SPECS } from "./providers.generated";
 import {
 	ANTHROPIC_AND_QWEN_CACHE_ROUTING_METADATA,
 	ANTHROPIC_ROUTING_METADATA,
+	KIMI_FOR_CODING_ROUTING_METADATA,
 	QWEN_CACHE_ROUTING_METADATA,
 } from "./routing/anthropic-compatible";
 import { GLM_THINKING_ROUTING_METADATA } from "./routing/glm-thinking";
@@ -405,6 +406,80 @@ function buildClineModels(): Record<string, ModelInfo> {
 		},
 		VERCEL_OPENROUTER_MODEL_ID_ALIAS_RULES,
 	);
+}
+
+export function buildKimiForCodingModels(
+	models = generatedModels("kimi-for-coding"),
+): Record<string, ModelInfo> {
+	const k3Base: ModelInfo = models.k3 ?? {
+		id: "k3",
+		name: "Kimi K3",
+		contextWindow: 1_048_576,
+		maxInputTokens: 1_048_576,
+		maxTokens: 131_072,
+		capabilities: ["images", "tools", "reasoning", "structured_output"],
+		releaseDate: "2026-07-16",
+		family: "kimi-k3",
+	};
+	const k2p7Base: ModelInfo = models["kimi-for-coding"] ?? {
+		id: "kimi-for-coding",
+		name: "Kimi K2.7 Code",
+		contextWindow: 262_144,
+		maxInputTokens: 262_144,
+		maxTokens: 32_768,
+		capabilities: ["images", "tools", "reasoning", "structured_output"],
+		releaseDate: "2026-06-12",
+		family: "kimi-k2",
+	};
+	// K3 and K2.7 Code require thinking; Kimi silently routes requests with
+	// thinking disabled to K2.6.
+	const k3: ModelInfo = {
+		...k3Base,
+		description:
+			"Kimi's flagship coding model with low/high/max reasoning effort (defaults to high). Up to 1M context on Allegretto plans and above; 256K on Moderato. Requires a Moderato plan or above.",
+		metadata: {
+			...k3Base.metadata,
+			reasoningDefaultOn: true,
+		},
+	};
+	const standard: ModelInfo = {
+		...k2p7Base,
+		description:
+			"Kimi K2.7 Code with a 256K context, available to all Kimi For Coding members.",
+		metadata: {
+			...k2p7Base.metadata,
+			reasoningDefaultOn: true,
+		},
+	};
+	const k3_256kBase: ModelInfo = models["k3-256k"] ?? k3;
+	return {
+		k3,
+		"k3-256k": {
+			...k3_256kBase,
+			id: "k3-256k",
+			name: "Kimi K3 (256K)",
+			contextWindow: 262_144,
+			maxInputTokens: 262_144,
+			description:
+				"256K-context version of Kimi K3 at roughly half the quota of k3. Requires a Moderato plan or above.",
+			metadata: {
+				...k3_256kBase.metadata,
+				reasoningDefaultOn: true,
+			},
+		},
+		"kimi-for-coding": standard,
+		"kimi-for-coding-highspeed": {
+			...(models["kimi-for-coding-highspeed"] ?? standard),
+			id: "kimi-for-coding-highspeed",
+			name: "Kimi K2.7 Code HighSpeed",
+			description:
+				"High-speed variant of Kimi K2.7 Code. Roughly 5–6× faster output than Standard with the same coding ability; consumes ~3× the quota. Requires an Allegretto plan or above.",
+			metadata: {
+				...(models["kimi-for-coding-highspeed"] ?? standard).metadata,
+				reasoningDefaultOn: true,
+			},
+		},
+	};
 }
 
 function fallbackModelInfo(id: string, spec?: BuiltinSpec): ModelInfo {
@@ -1050,6 +1125,16 @@ const BUILTIN_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		modelsProviderId: "minimax",
 		defaults: { baseUrl: "https://api.minimax.io/anthropic/v1" },
 		metadata: MINIMAX_THINKING_ROUTING_METADATA,
+	},
+	{
+		id: "kimi-for-coding",
+		description: "Kimi coding models via Anthropic-compatible API",
+		defaultModelId: "kimi-for-coding",
+		modelsFactory: buildKimiForCodingModels,
+		metadata: {
+			...KIMI_FOR_CODING_ROUTING_METADATA,
+			modelSelection: { mode: "curated" },
+		},
 	},
 	{
 		id: "opencode",
