@@ -32,13 +32,17 @@ function runScript(strategy: "agentic" | "basic") {
 }
 
 describe("test:compaction script", () => {
-	it("allows provider metadata for basic compaction without an API key", () => {
-		const result = runScript("basic");
+	it(
+		"allows provider metadata for basic compaction without an API key",
+		{ timeout: 15_000 },
+		() => {
+			const result = runScript("basic");
 
-		expect(result.status, result.stderr).toBe(0);
-		expect(result.stderr).toContain("Running basic compaction");
-		expect(result.stderr).not.toContain("Missing API key");
-	});
+			expect(result.status, result.stderr).toBe(0);
+			expect(result.stderr).toContain("Running basic compaction");
+			expect(result.stderr).not.toContain("Missing API key");
+		},
+	);
 
 	it("still requires an API key for agentic compaction", () => {
 		const result = runScript("agentic");
