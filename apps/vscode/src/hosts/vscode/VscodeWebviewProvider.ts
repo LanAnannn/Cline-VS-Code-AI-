@@ -99,7 +99,12 @@ export class VscodeWebviewProvider extends WebviewProvider implements vscode.Web
 		// extension deactivation (tearDown -> WebviewProvider.disposeAllInstances).
 		webviewView.onDidDispose(
 			() => {
-				this.disposeView()
+				// Only clean up if the disposed view is still the active one. A stale
+				// dispose event from a previous view may fire after resolveWebviewView
+				// has already been called with a new view, and must not tear it down.
+				if (this.webview === webviewView) {
+					this.disposeView()
+				}
 			},
 			null,
 			this.disposables,
